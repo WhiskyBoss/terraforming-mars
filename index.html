@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>火星地球化：大氣建造模擬</title>
+<style>
+:root{--bg:#160d0a;--card:#241611;--card2:#2f1d15;--ink:#f5e9e2;--mut:#c4a894;--acc:#ff8a4c;--acc2:#57c7ff;--good:#5ee08a;--bad:#ff7a7a;--line:#4a2c1e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+header{padding:20px 16px 8px;max-width:1080px;margin:auto}
+h1{margin:0 0 6px;font-size:1.55rem}
+.sub{color:var(--mut);margin:0}
+main{max-width:1080px;margin:auto;padding:12px 16px 28px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.card h2{margin:0 0 10px;font-size:1.05rem;color:var(--acc)}
+.grid{display:grid;gap:14px}
+@media(min-width:820px){.grid.ctl{grid-template-columns:1fr 1fr}}
+.ctl{margin:0 0 12px}
+.ctl label{display:flex;justify-content:space-between;gap:8px;font-size:.92rem;margin-bottom:4px}
+.ctl label b{color:var(--acc2);font-variant-numeric:tabular-nums;text-align:right}
+input[type=range]{width:100%;accent-color:var(--acc)}
+.seg{display:flex;gap:8px;flex-wrap:wrap}
+.seg button{flex:1;min-width:130px;padding:9px 6px;border-radius:9px;border:1px solid var(--line);background:var(--card2);color:var(--ink);cursor:pointer;font-size:.9rem}
+.seg button.on{background:var(--acc);color:#221005;font-weight:700;border-color:var(--acc)}
+.reads{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.read{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px}
+.read .k{font-size:.8rem;color:var(--mut)}
+.read .v{font-size:1.18rem;font-weight:700;font-variant-numeric:tabular-nums}
+.read .u{font-size:.78rem;color:var(--mut)}
+canvas{width:100%;height:auto;display:block;background:#1c100b;border:1px solid var(--line);border-radius:10px}
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}
+th:first-child,td:first-child{text-align:left}
+.note{color:var(--mut);font-size:.88rem}
+.warn{border-left:4px solid var(--acc);padding:8px 12px;background:rgba(255,138,76,.09);border-radius:0 10px 10px 0;font-size:.9rem}
+footer{max-width:1080px;margin:auto;padding:0 16px 34px;color:var(--mut);font-size:.85rem}
+code{color:var(--acc2)}
+</style>
+</head>
+<body>
+<header>
+<h1>🔴 火星地球化：大氣建造模擬</h1>
+<p class="sub">要把火星變暖、變厚大氣，需要多少氣體、多少能量、多少時間？以靜力學、輻射平衡與灰色大氣模型估算，並明示文獻分歧與推測之處。</p>
+</header>
+<main>
+<section class="card">
+<h2>1. 目標情境</h2>
+<div class="seg" id="presetSeg">
+<button data-preset="now">現今火星</button>
+<button data-preset="armstrong">越過 Armstrong 極限</button>
+<button data-preset="warm" class="on">暖濕火星（液態水）</button>
+<button data-preset="earth">類地球氣壓</button>
+</div>
+<div class="grid ctl" style="margin-top:14px">
+<div>
+<div class="ctl"><label>目標地表氣壓 <b id="pVal"></b></label><input type="range" id="p" min="-0.22" max="2.01" step="0.01" value="1.7"></div>
+<div class="ctl"><label>行星反照率 albedo <b id="albVal"></b></label><input type="range" id="alb" min="0.05" max="0.65" step="0.01" value="0.25"></div>
+<div class="ctl"><label>人工溫室氣體輻射強迫 <b id="ghgVal"></b></label><input type="range" id="ghg" min="0" max="40" step="0.5" value="35"></div>
+<div class="ctl"><label>氣候敏感度 λ <b id="lamVal"></b></label><input type="range" id="lam" min="0.3" max="1.5" step="0.05" value="0.8"></div>
+</div>
+<div>
+<div class="reads">
+<div class="read"><div class="k">輻射平衡溫度 Teq</div><div class="v" id="rTeq">—</div><div class="u">K（無大氣溫室效應）</div></div>
+<div class="read"><div class="k">模型地表溫度</div><div class="v" id="rTs">—</div><div class="u">K（灰色大氣＋強迫）</div></div>
+<div class="read"><div class="k">攝氏溫度</div><div class="v" id="rTc">—</div><div class="u">°C（全球平均）</div></div>
+<div class="read"><div class="k">目標大氣總質量</div><div class="v" id="rMass">—</div><div class="u">kg（靜力學 P·A/g）</div></div>
+<div class="read"><div class="k">需新增氣體</div><div class="v" id="rDeltaMass">—</div><div class="u">kg（相對現今約 0.6 kPa）</div></div>
+<div class="read"><div class="k">狀態判讀</div><div class="v" id="rVerdict" style="font-size:1rem">—</div><div class="u">液態水／人體耐受</div></div>
+</div>
+</div>
+</div>
+<p class="note">關鍵門檻：水三相點 0.611 kPa（低於此液態水無法穩定存在）；Armstrong 極限約 6.27 kPa（低於此人體體液會沸騰，必須穿全壓太空衣）；地球海平面 101.3 kPa。全球平均 273 K 不代表各地不結冰——赤道正午可遠高於平均。</p>
+</section>
+
+<section class="card">
+<h2>2. CO₂ 來源盤點（文獻估計分歧大，屬推測）</h2>
+<div class="grid ctl">
+<div>
+<div class="ctl"><label>極冠 CO₂ 冰（釋放後等效氣壓）<b id="srcPolarVal"></b></label><input type="range" id="srcPolar" min="0" max="3" step="0.1" value="0.6"></div>
+<div class="ctl"><label>表土吸附 CO₂ <b id="srcRegVal"></b></label><input type="range" id="srcReg" min="0" max="15" step="0.1" value="2"></div>
+<div class="ctl"><label>碳酸鹽礦物（深層、難開採）<b id="srcCarbVal"></b></label><input type="range" id="srcCarb" min="0" max="120" step="1" value="20"></div>
+<div class="ctl"><label>外來輸入揮發物（彗星／小行星）<b id="srcImpVal"></b></label><input type="range" id="srcImp" min="0" max="120" step="1" value="0"></div>
+</div>
+<div>
+<div class="reads">
+<div class="read"><div class="k">全部釋放後最高氣壓</div><div class="v" id="rMaxP">—</div><div class="u">kPa（含現今大氣）</div></div>
+<div class="read"><div class="k">相對地球氣壓</div><div class="v" id="rMaxPct">—</div><div class="u">%</div></div>
+<div class="read"><div class="k">來源總質量</div><div class="v" id="rSrcMass">—</div><div class="u">kg CO₂</div></div>
+</div>
+<p class="note">Jakosky &amp; Edwards（2018）盤點認為：以現有技術可動員的火星 CO₂（極冠＋吸附＋近地表碳酸鹽）最多僅能把氣壓提升到約現今的數倍，遠不足以形成類地球大氣；深層碳酸鹽與外來輸入則屬高度推測。本頁滑桿預設值採偏保守的文獻量級，你可以自行調高探索樂觀情境。</p>
+</div>
+</div>
+<div class="warn">⚠️ 來源存量是本模擬最大的不確定性：各儲庫的實際含量與可開採比例在文獻中相差可達數量級，請把結果視為<strong>推測性情境探索</strong>，而非工程預測。</div>
+</section>
+
+<section class="card">
+<h2>3. 時間尺度模擬（釋放速率＋暖化回饋）</h2>
+<div class="grid ctl">
+<div>
+<div class="ctl"><label>CO₂ 釋放速率 <b id="rateVal"></b></label><input type="range" id="rate" min="12" max="17.5" step="0.05" value="15"></div>
+<div class="ctl"><label>暖化回饋強度 <b id="fbVal"></b></label><input type="range" id="fb" min="0" max="4" step="0.1" value="1"></div>
+<div class="ctl"><label>模擬年限上限 <b id="horizonVal"></b></label><input type="range" id="horizon" min="2" max="5.3" step="0.05" value="4"></div>
+</div>
+<div>
+<div class="reads">
+<div class="read"><div class="k">達到 Armstrong 極限</div><div class="v" id="rMileArm">—</div><div class="u">年</div></div>
+<div class="read"><div class="k">全球平均達 273 K</div><div class="v" id="rMileWarm">—</div><div class="u">年</div></div>
+<div class="read"><div class="k">達到 25 kPa</div><div class="v" id="rMile25">—</div><div class="u">年（接近可不用全壓衣）</div></div>
+<div class="read"><div class="k">期末氣壓／溫度</div><div class="v" id="rEnd">—</div><div class="u">kPa ／ K</div></div>
+</div>
+</div>
+</div>
+<canvas id="chart" width="960" height="500" aria-label="氣壓與溫度隨時間變化圖"></canvas>
+<p class="note">藍線：地表氣壓（kPa，對數軸）；橘線：全球平均地表溫度（K）。虛線為 Armstrong 極限（6.27 kPa）與冰點（273 K）。回饋模型：溫度高於 235 K 後，釋放速率隨溫度線性放大（模擬極冠／表土加速釋氣的正回饋，屬簡化假設）；氣壓上限受第 2 節來源總量限制。人工溫室氣體強迫假設自第 0 年起恆定。</p>
+</section>
+
+<section class="card">
+<h2>4. 能量與氧氣帳本</h2>
+<div class="grid ctl">
+<div>
+<div class="ctl"><label>目標氧分壓 pO₂ <b id="po2Val"></b></label><input type="range" id="po2" min="0" max="30" step="0.5" value="21"></div>
+<p class="note">地球海平面 pO₂ ≈ 21 kPa。人類長期呼吸的下限約在 12–16 kPa（高山適應程度而定）。</p>
+</div>
+<div>
+<div class="reads">
+<div class="read"><div class="k">CO₂ 昇華所需能量</div><div class="v" id="rSubE">—</div><div class="u">J（目標新增量）</div></div>
+<div class="read"><div class="k">以目前速率的平均功率</div><div class="v" id="rSubP">—</div><div class="u">W</div></div>
+<div class="read"><div class="k">佔火星攔截陽光</div><div class="v" id="rSolarPct">—</div><div class="u">%（全行星入射太陽能）</div></div>
+<div class="read"><div class="k">所需氧氣質量</div><div class="v" id="rO2Mass">—</div><div class="u">kg O₂</div></div>
+<div class="read"><div class="k">電解水產氧能量下限</div><div class="v" id="rO2E">—</div><div class="u">J（熱力學理論值）</div></div>
+</div>
+</div>
+</div>
+<p class="note">CO₂ 昇華焓約 5.73×10⁵ J/kg；電解水產氧理論下限約 1.79×10⁷ J/kg O₂（實際系統效率更低）。光合作用產氧還受氮、磷等營養鹽與生態系統建立時間限制，本頁不建模——這通常被認為是地球化最慢的一環（推測可達千年以上）。</p>
+</section>
+
+<section class="card">
+<h2>數學筆記</h2>
+<p class="note">
+大氣質量（靜力學）：<code>M = P·A/g</code>，A=4πR²（R=3389.5 km，A≈1.444×10¹⁴ m²），g=3.71 m/s²。
+現今 600 Pa → M≈2.3×10¹⁶ kg；101.3 kPa → M≈3.9×10¹⁸ kg。
+輻射平衡溫度 <code>Teq=[S(1−α)/(4σ)]^¼</code>，S=1361/1.524²≈586 W/m²，α=0.25 時 Teq≈210 K。
+灰色大氣地表溫度 <code>Ts=Teq·(1+3τ/4)^¼</code>，光學厚度 τ 以現今火星（600 Pa，Ts≈215 K）校準並假設 τ∝√P；
+人工溫室氣體以 ΔT=λ·ΔF 加入。此模型未含 CO₂ 在極地凝結的上限效應、雲與塵暴回饋、水氣回饋的完整物理，
+高氣壓端的暖化可能被高估或低估，屬明示的簡化。
+</p>
+</section>
+</main>
+<footer>
+<p><strong>免責聲明</strong>：本頁為非營利教育用途的教學模擬。CO₂ 存量、釋放速率、回饋強度與時間尺度皆為推測性估計與簡化模型，文獻之間分歧甚大；結果不構成工程可行性、環境影響或行星保護（planetary protection）方面的任何結論。</p>
+</footer>
+<script>
+"use strict";
+/* ---------- 物理常數與核心數學 ---------- */
+var R_MARS=3389.5e3;                       // m
+var A_MARS=4*Math.PI*R_MARS*R_MARS;        // ~1.444e14 m^2
+var G_MARS=3.71;                           // m/s^2
+var P_NOW=600;                             // Pa，現今平均地表氣壓
+var S_MARS=1361/Math.pow(1.524,2);         // W/m^2，火星軌道太陽常數 ~586
+var SIGMA=5.670374419e-8;                  // Stefan-Boltzmann
+var ARMSTRONG=6270;                        // Pa
+var TRIPLE=611.7;                          // Pa，水三相點
+var L_SUB_CO2=5.73e5;                      // J/kg，CO2 昇華焓
+var E_O2=1.79e7;                           // J/kg O2，電解水理論下限
+var SOLAR_INTERCEPT=S_MARS*Math.PI*R_MARS*R_MARS; // W，全行星攔截陽光
+
+function atmMass(pPa){return pPa*A_MARS/G_MARS;}
+function pressureFromMass(mKg){return mKg*G_MARS/A_MARS;}
+function teq(albedo,distAU){
+ var S=1361/Math.pow(distAU||1.524,2);
+ return Math.pow(S*(1-albedo)/(4*SIGMA),0.25);
+}
+/* 灰色大氣光學厚度：以現今火星校準（600 Pa -> Ts~215 K），tau 正比於 sqrt(P) */
+var TAU_NOW=(Math.pow(215/teq(0.25),4)-1)*4/3;
+function tauCO2(pPa){return TAU_NOW*Math.sqrt(Math.max(0,pPa)/P_NOW);}
+function surfaceTemp(pPa,albedo,ghgForcing,lambda){
+ var t=teq(albedo)*Math.pow(1+0.75*tauCO2(pPa),0.25);
+ return t+(lambda==null?0.8:lambda)*(ghgForcing||0);
+}
+function sublimationEnergy(mKg){return mKg*L_SUB_CO2;}
+function o2Mass(pO2Pa){return atmMass(pO2Pa);}
+function electrolysisEnergy(mO2Kg){return mO2Kg*E_O2;}
+
+/* 時間模擬：dM/dt = rate * (1 + fb*max(0,T-235)/35)，受來源總量上限約束。
+   以對數時間步進＋子步積分。回傳序列與里程碑年份（未達為 null）。 */
+function simulate(o){
+ var capMass=atmMass(P_NOW+o.sourcePa);
+ var M=atmMass(P_NOW), series=[{t:0,p:P_NOW,temp:surfaceTemp(P_NOW,o.albedo,o.ghg,o.lambda)}];
+ var mile={armstrong:null,warm273:null,p25:null};
+ var N=240, tPrev=0;
+ for(var k=1;k<=N;k++){
+  var t=o.horizon*Math.pow(k/N,3);       // 前密後疏的時間格點
+  var dt=t-tPrev, sub=24, h=dt/sub;
+  for(var s=0;s<sub;s++){
+   var p=pressureFromMass(M);
+   var T=surfaceTemp(p,o.albedo,o.ghg,o.lambda);
+   var boost=1+o.feedback*Math.max(0,T-235)/35;
+   M=Math.min(capMass,M+o.rateKgYr*boost*h);
+  }
+  tPrev=t;
+  var pNow=pressureFromMass(M), tNow=surfaceTemp(pNow,o.albedo,o.ghg,o.lambda);
+  series.push({t:t,p:pNow,temp:tNow});
+  if(mile.armstrong===null&&pNow>=ARMSTRONG)mile.armstrong=t;
+  if(mile.warm273===null&&tNow>=273.15)mile.warm273=t;
+  if(mile.p25===null&&pNow>=25000)mile.p25=t;
+ }
+ var last=series[series.length-1];
+ return{series:series,milestones:mile,endP:last.p,endT:last.temp,capP:pressureFromMass(capMass)};
+}
+
+/* ---------- 狀態與 UI ---------- */
+var state={targetKPa:50,albedo:0.25,ghg:35,lambda:0.8,
+ srcPolar:0.6,srcReg:2,srcCarb:20,srcImp:0,
+ rateKgYr:1e15,feedback:1,horizon:10000,pO2KPa:21};
+var PRESETS={
+ now:{targetKPa:0.6,ghg:0},
+ armstrong:{targetKPa:6.27,ghg:5},
+ warm:{targetKPa:50,ghg:35},
+ earth:{targetKPa:101.3,ghg:15}
+};
+var $=function(id){return document.getElementById(id);};
+function fmt(x,d){if(!isFinite(x))return"∞";return x.toLocaleString("en-US",{maximumFractionDigits:d==null?2:d,minimumFractionDigits:0});}
+function sup(n){var m={"-":"⁻","0":"⁰","1":"¹","2":"²","3":"³","4":"⁴","5":"⁵","6":"⁶","7":"⁷","8":"⁸","9":"⁹"};
+ return String(n).split("").map(function(c){return m[c];}).join("");}
+function sci(x){if(x===0)return"0";var e=Math.floor(Math.log10(Math.abs(x)));
+ if(e>=-3&&e<6)return fmt(x,e<0?3:1);
+ return (x/Math.pow(10,e)).toFixed(2)+"×10"+sup(e);}
+function yearsFmt(y){if(y===null||y===undefined)return"未達成";
+ if(y<1)return fmt(y*12,1)+" 個月";if(y<10000)return fmt(y,0);
+ return sci(y);}
+
+function sourcePa(){return (state.srcPolar+state.srcReg+state.srcCarb+state.srcImp)*1000;}
+function runSim(){return simulate({sourcePa:sourcePa(),albedo:state.albedo,ghg:state.ghg,
+ lambda:state.lambda,rateKgYr:state.rateKgYr,feedback:state.feedback,horizon:state.horizon});}
+
+function render(){
+ var pPa=state.targetKPa*1000;
+ var Te=teq(state.albedo), Ts=surfaceTemp(pPa,state.albedo,state.ghg,state.lambda);
+ var mass=atmMass(pPa), delta=Math.max(0,mass-atmMass(P_NOW));
+ $("pVal").textContent=fmt(state.targetKPa,2)+" kPa";
+ $("albVal").textContent=fmt(state.albedo,2);
+ $("ghgVal").textContent=fmt(state.ghg,1)+" W/m²";
+ $("lamVal").textContent=fmt(state.lambda,2)+" K/(W/m²)";
+ $("rTeq").textContent=fmt(Te,1);
+ $("rTs").textContent=fmt(Ts,1);
+ $("rTc").textContent=fmt(Ts-273.15,1);
+ $("rMass").textContent=sci(mass);
+ $("rDeltaMass").textContent=sci(delta);
+ var verdict;
+ if(pPa<TRIPLE)verdict="液態水無法穩定存在";
+ else if(pPa<ARMSTRONG)verdict="液態水可存在（若夠暖），人體需全壓衣";
+ else if(Ts<273.15)verdict="氣壓足夠，但全球平均仍結冰";
+ else verdict="液態水可穩定存在，人體不需全壓衣";
+ $("rVerdict").textContent=verdict;
+ $("srcPolarVal").textContent=fmt(state.srcPolar,1)+" kPa";
+ $("srcRegVal").textContent=fmt(state.srcReg,1)+" kPa";
+ $("srcCarbVal").textContent=fmt(state.srcCarb,0)+" kPa";
+ $("srcImpVal").textContent=fmt(state.srcImp,0)+" kPa";
+ var maxP=(P_NOW+sourcePa())/1000;
+ $("rMaxP").textContent=fmt(maxP,1);
+ $("rMaxPct").textContent=fmt(maxP/101.325*100,1);
+ $("rSrcMass").textContent=sci(atmMass(sourcePa()));
+ $("rateVal").textContent=sci(state.rateKgYr)+" kg/年";
+ $("fbVal").textContent=fmt(state.feedback,1)+"×";
+ $("horizonVal").textContent=sci(state.horizon)+" 年";
+ var sim=runSim();
+ $("rMileArm").textContent=yearsFmt(sim.milestones.armstrong);
+ $("rMileWarm").textContent=yearsFmt(sim.milestones.warm273);
+ $("rMile25").textContent=yearsFmt(sim.milestones.p25);
+ $("rEnd").textContent=fmt(sim.endP/1000,1)+" ／ "+fmt(sim.endT,0);
+ var subE=sublimationEnergy(delta);
+ var yrsNeeded=state.rateKgYr>0?delta/state.rateKgYr:Infinity;
+ var avgPower=isFinite(yrsNeeded)&&yrsNeeded>0?subE/(yrsNeeded*365.25*86400):0;
+ $("rSubE").textContent=sci(subE);
+ $("rSubP").textContent=sci(avgPower);
+ $("rSolarPct").textContent=fmt(avgPower/SOLAR_INTERCEPT*100,4);
+ $("po2Val").textContent=fmt(state.pO2KPa,1)+" kPa";
+ var mO2=o2Mass(state.pO2KPa*1000);
+ $("rO2Mass").textContent=sci(mO2);
+ $("rO2E").textContent=sci(electrolysisEnergy(mO2));
+ drawChart(sim);
+}
+
+function drawChart(sim){
+ var cv=$("chart"),ctx=cv.getContext("2d");if(!ctx)return;
+ var W=cv.width,H=cv.height,padL=78,padR=70,padT=26,padB=52;
+ ctx.clearRect(0,0,W,H);
+ var tMax=state.horizon;
+ function X(t){return padL+(W-padL-padR)*Math.log10(1+t)/Math.log10(1+tMax);}
+ var pMin=0.3,pMax=Math.max(120,sim.capP/1000*1.2);
+ function Yp(kpa){return H-padB-(H-padT-padB)*(Math.log10(Math.max(pMin,kpa))-Math.log10(pMin))/(Math.log10(pMax)-Math.log10(pMin));}
+ var tMin=180,tMaxK=320;
+ function Yt(K){return H-padB-(H-padT-padB)*(K-tMin)/(tMaxK-tMin);}
+ ctx.font="15px system-ui";ctx.lineWidth=1;
+ [0.6,6.27,25,101.3].forEach(function(kpa){
+  ctx.strokeStyle=kpa===6.27?"rgba(255,138,76,.55)":"#4a2c1e";
+  ctx.setLineDash(kpa===6.27?[6,5]:[]);
+  ctx.beginPath();ctx.moveTo(padL,Yp(kpa));ctx.lineTo(W-padR,Yp(kpa));ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle="#57c7ff";ctx.textAlign="right";ctx.fillText(kpa,padL-8,Yp(kpa)+5);});
+ [210,240,273,300].forEach(function(K){
+  ctx.strokeStyle=K===273?"rgba(94,224,138,.55)":"#4a2c1e";
+  ctx.setLineDash(K===273?[6,5]:[]);
+  ctx.beginPath();ctx.moveTo(padL,Yt(K));ctx.lineTo(W-padR,Yt(K));ctx.stroke();ctx.setLineDash([]);
+  ctx.fillStyle="#ff8a4c";ctx.textAlign="left";ctx.fillText(K+"K",W-padR+8,Yt(K)+5);});
+ for(var e=0;Math.pow(10,e)<=tMax;e++){
+  var t=Math.pow(10,e);ctx.strokeStyle="#4a2c1e";
+  ctx.beginPath();ctx.moveTo(X(t),padT);ctx.lineTo(X(t),H-padB);ctx.stroke();
+  ctx.fillStyle="#c4a894";ctx.textAlign="center";
+  ctx.fillText(e===0?"0":"10"+sup(e),X(t),H-padB+22);}
+ ctx.fillStyle="#f5e9e2";ctx.textAlign="center";
+ ctx.fillText("年份（對數軸）",W/2,H-8);
+ ctx.fillStyle="#57c7ff";ctx.textAlign="left";ctx.fillText("氣壓 kPa",padL,padT-8);
+ ctx.fillStyle="#ff8a4c";ctx.textAlign="right";ctx.fillText("溫度 K",W-padR,padT-8);
+ function line(getY,color){
+  ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=3;
+  sim.series.forEach(function(s,idx){
+   var x=X(s.t),y=getY(s);if(idx===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});
+  ctx.stroke();ctx.lineWidth=1;}
+ line(function(s){return Yp(s.p/1000);},"#57c7ff");
+ line(function(s){return Yt(s.temp);},"#ff8a4c");
+}
+
+function syncControls(){
+ $("p").value=Math.log10(state.targetKPa);$("alb").value=state.albedo;
+ $("ghg").value=state.ghg;$("lam").value=state.lambda;
+ $("srcPolar").value=state.srcPolar;$("srcReg").value=state.srcReg;
+ $("srcCarb").value=state.srcCarb;$("srcImp").value=state.srcImp;
+ $("rate").value=Math.log10(state.rateKgYr);$("fb").value=state.feedback;
+ $("horizon").value=Math.log10(state.horizon);$("po2").value=state.pO2KPa;
+}
+function applyPreset(name){
+ var p=PRESETS[name];if(!p)return;
+ state.targetKPa=p.targetKPa;state.ghg=p.ghg;
+ document.querySelectorAll("#presetSeg button").forEach(function(b){
+  b.classList.toggle("on",b.dataset.preset===name);});
+ syncControls();render();
+}
+function init(){
+ document.querySelectorAll("#presetSeg button").forEach(function(b){
+  b.addEventListener("click",function(){applyPreset(b.dataset.preset);});});
+ function bind(id,fn){$(id).addEventListener("input",function(){fn(parseFloat($(id).value));render();});}
+ bind("p",function(v){state.targetKPa=Math.pow(10,v);});
+ bind("alb",function(v){state.albedo=v;});
+ bind("ghg",function(v){state.ghg=v;});
+ bind("lam",function(v){state.lambda=v;});
+ bind("srcPolar",function(v){state.srcPolar=v;});
+ bind("srcReg",function(v){state.srcReg=v;});
+ bind("srcCarb",function(v){state.srcCarb=v;});
+ bind("srcImp",function(v){state.srcImp=v;});
+ bind("rate",function(v){state.rateKgYr=Math.pow(10,v);});
+ bind("fb",function(v){state.feedback=v;});
+ bind("horizon",function(v){state.horizon=Math.pow(10,v);});
+ bind("po2",function(v){state.pO2KPa=v;});
+ syncControls();render();
+}
+init();
+
+window.__app={state:state,PRESETS:PRESETS,
+ A_MARS:A_MARS,G_MARS:G_MARS,P_NOW:P_NOW,S_MARS:S_MARS,ARMSTRONG:ARMSTRONG,
+ SOLAR_INTERCEPT:SOLAR_INTERCEPT,atmMass:atmMass,pressureFromMass:pressureFromMass,
+ teq:teq,tauCO2:tauCO2,surfaceTemp:surfaceTemp,
+ sublimationEnergy:sublimationEnergy,o2Mass:o2Mass,
+ electrolysisEnergy:electrolysisEnergy,simulate:simulate,runSim:runSim,
+ sourcePa:sourcePa,applyPreset:applyPreset,render:render};
+</script>
+</body>
+</html>
